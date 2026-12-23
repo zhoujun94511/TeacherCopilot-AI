@@ -1,0 +1,185 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-teacher_copilot}
+      POSTGRES_USER: ${POSTGRES_USER:-teacher_copilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-teacher_copilot} -d ${POSTGRES_DB:-teacher_copilot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    user: "0:0"
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf \"GET /minio/health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && read -r line <&3 && [[ \"$$line\" == *\"200\"* ]]'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  api:
+    build:
+      context: ../server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    env_file:
+      - ../.env
+    environment:
+      PADDLE_OCR_ENDPOINT: ${PADDLE_OCR_ENDPOINT:-http://ocr:8866/ocr}
+      ASR_ENDPOINT: ${ASR_ENDPOINT:-http://asr:8867/v1/audio/transcriptions}
+      ASR_MODEL: ${ASR_MODEL:-faster-whisper-base}
+      SKILLS_DIR: /app/skills
+    volumes:
+      - ../skills:/app/skills:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  worker:
+    build:
+      context: ../server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "-B", "--schedule=/tmp/celerybeat-schedule", "--loglevel=info", "--concurrency=2"]
+    env_file:
+      - ../.env
+    environment:
+      PADDLE_OCR_ENDPOINT: ${PADDLE_OCR_ENDPOINT:-http://ocr:8866/ocr}
+      ASR_ENDPOINT: ${ASR_ENDPOINT:-http://asr:8867/v1/audio/transcriptions}
+      ASR_MODEL: ${ASR_MODEL:-faster-whisper-base}
+      SKILLS_DIR: /app/skills
+    volumes:
+      - ../skills:/app/skills:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      ocr:
+        condition: service_healthy
+    networks:
+      - internal
+
+  web:
+    build:
+      context: ../apps/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - internal
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    networks:
+      - internal
+
+  # Local RapidOCR (PP-OCRv5 ONNX) microservice with shadow/illumination normalization & dual-pass OCR
+  ocr:
+    build:
+      context: ../services/ocr
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8866"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8866/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - internal
+
+  # Local self-hosted ASR (faster-whisper int8, MIT) microservice for unified voice transcription
+  asr:
+    build:
+      context: ../services/asr
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ASR_MODEL_SIZE: ${ASR_MODEL_SIZE:-base}
+      ASR_COMPUTE_TYPE: ${ASR_COMPUTE_TYPE:-int8}
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
+    volumes:
+      - asr_models:/root/.cache/huggingface
+    expose:
+      - "8867"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8867/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - internal
+
+volumes:
+  pg_data:
+  redis_data:
+  minio_data:
+  asr_models:
+
+networks:
+  internal:
+    driver: bridge

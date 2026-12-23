@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "workspace_roles": ["owner", "admin", "teacher", "viewer"],
+  "class_roles": ["homeroom_teacher", "co_teacher", "subject_teacher", "viewer"],
+  "attendance_status": ["present", "absent", "late", "leave", "early_leave"],
+  "leave_status": ["pending", "approved", "rejected", "returned", "overdue"],
+  "ai_task_status": ["pending", "queued", "processing", "review_required", "completed", "failed", "cancelled"],
+  "sync_state": ["synced", "offline", "pending", "syncing", "failed", "conflict"],
+  "sync_conflict_types": [
+    "DUPLICATE_OPERATION",
+    "VERSION_CONFLICT",
+    "ENTITY_DELETED",
+    "SESSION_LOCKED",
+    "PERMISSION_CHANGED",
+    "CLASS_MEMBER_REMOVED",
+    "DEVICE_REVOKED",
+    "ACCOUNT_SWITCHED"
+  ]
+}

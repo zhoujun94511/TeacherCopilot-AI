@@ -1,0 +1,3 @@
+// Debug 配置：默认留空，由开发/测试人员在登录界面手动输入服务器地址并本地记住
+TC_API_BASE_URL =
+TC_ALLOW_SERVER_URL_OVERRIDE = YES

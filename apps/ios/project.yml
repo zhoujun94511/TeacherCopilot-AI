@@ -1,0 +1,61 @@
+name: TeacherCopilot
+options:
+  bundleIdPrefix: com.teachercopilot
+  developmentRegion: zh-Hans
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  TeacherCopilotLocal:
+    path: .
+targets:
+  TeacherCopilot:
+    type: application
+    platform: iOS
+    sources:
+      - path: TeacherCopilot
+    info:
+      path: TeacherCopilot/Info.plist
+      properties:
+        CFBundleDisplayName: TeacherCopilot
+        CFBundleLocalizations:
+          - zh-Hans
+          - en
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        NSCameraUsageDescription: 用于拍摄学生试卷照片以进行 AI 辅助批改，以及扫描网页端登录二维码
+        NSPhotoLibraryUsageDescription: 用于从相册选取试卷照片上传至 AI 批改工作台
+        NSMicrophoneUsageDescription: 用于教师语音输入备课需求、课堂记录与评语要点
+        NSSpeechRecognitionUsageDescription: 用于将教师语音实时转为文字输入
+        NSLocalNetworkUsageDescription: 用于连接您所在学校的教学服务器，同步班级与课堂数据
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.teachercopilot.sync.refresh
+        TC_API_BASE_URL: $(TC_API_BASE_URL)
+        TC_ALLOW_SERVER_URL_OVERRIDE: $(TC_ALLOW_SERVER_URL_OVERRIDE)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    dependencies:
+      - package: TeacherCopilotLocal
+        product: TeacherCopilotCore
+    configFiles:
+      Debug: Configuration/Debug.xcconfig
+      Release: Configuration/Release.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teachercopilot.ios
+        DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

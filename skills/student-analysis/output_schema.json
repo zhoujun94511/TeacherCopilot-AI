@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "student-analysis-output",
+  "type": "object",
+  "required": [
+    "title",
+    "summary",
+    "highlights",
+    "requires_teacher_confirmation"
+  ],
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "highlights": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "requires_teacher_confirmation": {
+      "type": "boolean",
+      "const": true
+    }
+  }
+}

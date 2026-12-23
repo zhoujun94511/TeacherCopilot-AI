@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExamGradingOutput",
+  "type": "object",
+  "required": ["full_score", "total_score", "overall_comment", "questions"],
+  "properties": {
+    "full_score": { "type": "number", "minimum": 0 },
+    "total_score": { "type": "number", "minimum": 0 },
+    "overall_comment": { "type": "string" },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["no", "score", "full_score", "result", "confidence"],
+        "properties": {
+          "no": { "type": "string" },
+          "question": { "type": "string" },
+          "student_answer": { "type": "string" },
+          "score": { "type": "number", "minimum": 0 },
+          "full_score": { "type": "number", "minimum": 0 },
+          "result": { "type": "string", "enum": ["correct", "wrong", "partial", "blank"] },
+          "confidence": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "comment": { "type": "string" }
+        }
+      }
+    }
+  }
+}

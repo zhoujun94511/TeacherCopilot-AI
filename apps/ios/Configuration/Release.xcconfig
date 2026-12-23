@@ -1,0 +1,6 @@
+// Release 正式环境配置：打包时自动合入 Info.plist（TC_API_BASE_URL）
+// 请复制 Release.local.xcconfig.example 为 Release.local.xcconfig 填写正式域名（已加入 .gitignore）
+// 或在 CI/CD 打包命令中传入 TC_API_BASE_URL=https:/$()/api.your-domain.com/api/v1
+TC_API_BASE_URL =
+TC_ALLOW_SERVER_URL_OVERRIDE = NO
+#include? "Release.local.xcconfig"

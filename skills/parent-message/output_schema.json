@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "parent-message-output",
+  "type": "object",
+  "required": [
+    "title",
+    "summary",
+    "highlights",
+    "requires_teacher_confirmation"
+  ],
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "draft_message": {
+      "type": "string"
+    },
+    "highlights": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "requires_teacher_confirmation": {
+      "type": "boolean",
+      "const": true
+    }
+  }
+}

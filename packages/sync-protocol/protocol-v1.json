@@ -1,0 +1,16 @@
+{
+  "protocol_version": "1.0",
+  "header": "X-Sync-Protocol-Version",
+  "max_batch_size": 50,
+  "backoff_seconds": [5, 15, 45, 120, 300],
+  "max_retries": 5,
+  "priorities": {
+    "attendance_session": 10,
+    "attendance_record": 10,
+    "leave_request": 30,
+    "point_record": 50
+  },
+  "outbox_statuses": ["pending", "syncing", "synced", "conflict", "failed"],
+  "result_statuses": ["applied", "duplicate", "conflict", "rejected"],
+  "conflict_strategies": ["keep_server", "apply_client_as_new_revision", "manual_merge"]
+}

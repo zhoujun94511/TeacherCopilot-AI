@@ -1,0 +1,4 @@
+// 正式环境域名本地配置模板（复制为 Release.local.xcconfig，已加入 .gitignore，不会提交到 Git）
+// 注意 xcconfig 中双斜杠需写作 https:/$()/ 避免被当成注释
+TC_API_BASE_URL = https:/$()/api.your-school-domain.example.com/api/v1
+TC_ALLOW_SERVER_URL_OVERRIDE = NO

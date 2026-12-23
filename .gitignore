@@ -1,0 +1,62 @@
+# Python / Backend
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+*.sqlite
+*.db
+
+# Node / Web
+node_modules/
+apps/web/dist/
+apps/web/coverage/
+apps/web/playwright-report/
+apps/web/test-results/
+*.local
+
+# Android
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/build/
+apps/android/**/build/
+apps/android/local.properties
+*.apk
+*.aab
+*.ipa
+*.xcarchive
+*.jks
+*.keystore
+dist/
+
+# iOS
+apps/ios/.build/
+apps/ios/build/
+apps/ios/.swiftpm/
+apps/ios/DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# Secrets & Env
+.env
+.env.production
+.env.*.local
+deploy/certs/*.key
+deploy/certs/*.pem
+deploy/nginx/certs/
+
+# Local Backups
+backups/
+.mock_snapshots/
+
+# OS & IDE
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# Mobile release domain configs (never commit production domains/secrets)
+apps/android/release.properties
+apps/ios/Configuration/Release.local.xcconfig

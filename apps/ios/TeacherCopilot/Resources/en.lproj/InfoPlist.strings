@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Used to photograph student exam papers for AI-assisted grading and scan Web sign-in QR codes.";
+"NSPhotoLibraryUsageDescription" = "Used to select exam paper photos from your library for the AI grading studio.";
+"NSMicrophoneUsageDescription" = "Used for teacher voice dictation of lesson plans, classroom notes, and comments.";
+"NSSpeechRecognitionUsageDescription" = "Used to transcribe teacher voice input into text in real time.";
+"NSLocalNetworkUsageDescription" = "Used to connect to your school's TeacherCopilot server to sync class and classroom data.";

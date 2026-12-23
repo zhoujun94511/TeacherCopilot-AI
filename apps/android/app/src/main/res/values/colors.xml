@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#FAF8FF</color>
+    <color name="splash_paper_fill">#FFFFFF</color>
+    <color name="splash_stroke_primary">#00368E</color>
+    <color name="splash_stroke_check">#146C2E</color>
+</resources>
