@@ -308,32 +308,84 @@ TeacherCopilot-AI is an open-source reference project (MIT) combining native Web
 
 ## How It Works
 
-```mermaid
-flowchart TD
-    subgraph T1["1. Offline Classroom Sync"]
-        A1["Roll Call / Leaves<br/>Points / Recitations"] --> A2["SQLite / SwiftData<br/>Outbox Queue"]
-        A2 --> A3["Auto Sync on Reconnect<br/>Idempotent + Conflicts"]
-    end
+TeacherCopilot-AI organizes daily teaching into three collaborative loops unified on a shared PostgreSQL platform and 360° student profiles:
 
-    subgraph T2["2. AI Exam Grading"]
-        B1["Single / Batch Capture<br/>22ms Quality Check"] --> B2["PP-OCRv5 Enhance<br/>Match + Question Crops"]
-        B2 --> B3["Multimodal Grading<br/>SymPy Math Verify"]
-        B3 --> B4["80/20 Confidence Triage<br/>Batch Adopt + Wrong Book"]
-    end
-
-    subgraph T3["3. Prep & Parent Loop"]
-        C1["Multi-LLM Native SSE<br/>+ Whisper Voice"] --> C2["Streaming Lesson Prep<br/>Comments &amp; Drafts"]
-        C2 --> C3["One-Click Homework<br/>Passcode Report Cards"]
-    end
-
-    A3 --> CORE["PostgreSQL Core<br/>Fail-Closed RBAC + Audit<br/>Student 360° Profiles"]
-    B4 --> CORE
-    C3 --> CORE
-```
+<p align="center">
+  <img src="pic/function_pic/structure/workflow-en.webp" width="96%" alt="TeacherCopilot-AI Teaching Workflows" />
+</p>
 
 ---
 
 ## Architecture
+
+### Service Topology & Tech Stack
+
+Docker Compose orchestrates 9 services on an isolated `internal` bridge network, exposing only Nginx (`:8080`) externally:
+
+<table>
+  <thead>
+    <tr>
+      <th width="16%" align="left">Service / Client</th>
+      <th width="34%" align="left">Tech Stack</th>
+      <th width="50%" align="left">Responsibility</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Clients (3x)</td>
+      <td>Vue 3 + TS / Kotlin Compose / SwiftUI</td>
+      <td>Web workbench + native offline-first Android &amp; iOS apps sharing OpenAPI contracts and Design Tokens</td>
+    </tr>
+    <tr>
+      <td><code>nginx</code></td>
+      <td>Nginx 1.27 Alpine</td>
+      <td>Single ingress proxy (<code>:8080</code>), CSP &amp; security headers, unbuffered SSE, optional HTTPS/HSTS</td>
+    </tr>
+    <tr>
+      <td><code>api</code></td>
+      <td>FastAPI + SQLAlchemy 2 + SymPy</td>
+      <td>Core REST API (125 paths), fail-closed RBAC, AES transport/field encryption, native SSE streaming</td>
+    </tr>
+    <tr>
+      <td><code>worker</code></td>
+      <td>Celery 5 + Beat (<code>prefetch=1</code>)</td>
+      <td>Async AI exam grading, OCR+LLM+SymPy cross-verification, periodic maintenance &amp; retention sweeps</td>
+    </tr>
+    <tr>
+      <td><code>ocr</code></td>
+      <td>RapidOCR (PP-OCRv5 ONNX) + OpenCV</td>
+      <td>22ms quality check, 2× super-res, shadow removal &amp; question crops; startup prewarm + persistent model volume</td>
+    </tr>
+    <tr>
+      <td><code>asr</code></td>
+      <td>faster-whisper (int8, PyAV)</td>
+      <td>Self-hosted speech-to-text (OpenAI-compatible); startup prewarm, graceful release &amp; optional idle reclamation</td>
+    </tr>
+    <tr>
+      <td><code>postgres</code></td>
+      <td>PostgreSQL 16 (SQLite local fallback)</td>
+      <td>Primary transactional store and full audit trail managed via Alembic migrations</td>
+    </tr>
+    <tr>
+      <td><code>redis</code></td>
+      <td>Redis 7 (AOF)</td>
+      <td>Celery broker, distributed rate limits, QR login, AES session keys, and report card share cache</td>
+    </tr>
+    <tr>
+      <td><code>minio</code></td>
+      <td>MinIO (local storage fallback)</td>
+      <td>Private object store for exam scans, question crops, and teaching attachments with per-request auth</td>
+    </tr>
+  </tbody>
+</table>
+
+### Key Engineering Principles
+
+- **Single Source of Truth**: Auto-exported OpenAPI 3.1 (`packages/api-contracts/openapi.json`, 125 paths), shared error codes, sync protocol definitions, and tri-platform Design Tokens are enforced by automated gates.
+- **Defense-in-Depth Privacy**: Every endpoint enforces `Workspace + Class` fail-closed RBAC; sensitive endpoints use ECDH + AES-256-GCM transport encryption, and guardian contacts, teacher notes, leave reasons, and AI keys are encrypted at rest.
+- **Resilient Async & Model Lifecycle**: Mobile Outbox queues pair with optimistic-lock conflict resolution; isolated OCR/ASR processes support startup prewarm, bounded concurrency, graceful resource release, and offline image builds (`PRELOAD_MODELS=1`).
+
+### Monorepo Structure
 
 ```text
 TeacherCopilot-AI/
@@ -341,17 +393,27 @@ TeacherCopilot-AI/
 │   ├── web/               # Vue 3 + TypeScript + Element Plus + ECharts
 │   ├── android/           # Kotlin + Jetpack Compose + WorkManager (API 26-35)
 │   └── ios/               # Swift 6 + SwiftUI + SwiftData (iOS 17+, iPhone/iPad)
-├── server/                # FastAPI + SQLAlchemy 2 + PostgreSQL + Redis + Celery + SymPy
+├── server/                # FastAPI backend service
+│   ├── alembic/           # Schema migrations (PostgreSQL / SQLite compatible)
+│   ├── app/
+│   │   ├── ai/            # Multi-provider native SSE, prompt isolation, SymPy verifier, OCR/ASR clients
+│   │   ├── core/          # Security config checks, AES transport/field crypto, rate limits, i18n, compressor
+│   │   ├── models/        # SQLAlchemy 2 ORM models (with EncryptedText columns)
+│   │   ├── modules/       # 13 domain routers (auth/student/attendance/grade/ai/sync, etc.)
+│   │   ├── storage/       # MinIO / local private object storage abstraction
+│   │   └── workers/       # Celery async grading pipeline & maintenance sweeps
+│   └── tests/             # 139 backend tests (concurrency, sync, security, grading, i18n)
 ├── services/
 │   ├── ocr/               # RapidOCR (PP-OCRv5 ONNX) + OpenCV enhancement & cropping
-│   └── asr/               # faster-whisper self-hosted ASR (OpenAI-compatible)
+│   └── asr/               # faster-whisper self-hosted ASR microservice
+├── skills/                # Teaching AI skill prompt templates (lesson prep/grading/comments)
 ├── packages/
 │   ├── api-contracts/     # OpenAPI 3.1 contract (125 paths)
 │   ├── shared-schemas/    # Shared error codes & enums
 │   ├── sync-protocol/     # Offline sync protocol definitions
 │   └── design-assets/     # Shared motion & brand assets
 ├── deploy/                # Docker Compose (9 services) & Nginx config
-├── scripts/               # OpenAPI export, static audit, i18n, backup/restore, TLS certs
+├── scripts/               # OpenAPI export, static audit, i18n, encrypted backup/restore, TLS certs
 ├── docs/                  # Architecture, ERD, sync protocol, privacy notice & Windows guide
 └── run.py                 # Cross-platform local one-click launcher
 ```

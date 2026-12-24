@@ -310,32 +310,82 @@ TeacherCopilot-AI 作为开源学习与工程交流项目（MIT 协议），提�
 
 TeacherCopilot-AI 将教师日常工作拆解为三条协同闭环，最终统一沉淀至 Workspace 数据底座与学生 360° 成长画像：
 
-```mermaid
-flowchart TD
-    subgraph T1["① 离线教务闭环"]
-        A1["离线点名 / 请假<br/>积分 / 背书打卡"] --> A2["SQLite / SwiftData<br/>Outbox 本地队列"]
-        A2 --> A3["联网自动同步<br/>幂等 + 冲突裁决"]
-    end
-
-    subgraph T2["② AI 阅卷闭环"]
-        B1["单拍 / 连拍入队<br/>22ms 画质秒检"] --> B2["PP-OCRv5 去阴影<br/>卷头匹配 + 切图"]
-        B2 --> B3["多模态交叉判题<br/>SymPy 数学核验"]
-        B3 --> B4["80/20 置信分流<br/>批量采纳 + 错题本"]
-    end
-
-    subgraph T3["③ 备课协同闭环"]
-        C1["多厂商原生 SSE<br/>+ Whisper 语音"] --> C2["流式教案 / 评语<br/>家校沟通草稿"]
-        C2 --> C3["一键落地作业<br/>报告卡口令分享"]
-    end
-
-    A3 --> CORE["PostgreSQL 统一业务底座<br/>Fail-Closed 隔离 + 全量审计<br/>学生 360° 画像与成绩趋势"]
-    B4 --> CORE
-    C3 --> CORE
-```
+<p align="center">
+  <img src="pic/function_pic/structure/workflow-zh.webp" width="96%" alt="TeacherCopilot-AI 教学业务流程图" />
+</p>
 
 ---
 
 ## 架构概览
+
+### 服务拓扑与技术栈
+
+生产部署通过 Docker Compose 编排 9 个服务，全部运行于内部隔离网络 `internal`，对外仅暴露 Nginx 单一入口（默认 `:8080`）：
+
+<table>
+  <thead>
+    <tr>
+      <th width="16%" align="left">服务 / 端</th>
+      <th width="34%" align="left">核心技术栈</th>
+      <th width="50%" align="left">职责说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>客户端（三端）</td>
+      <td>Vue 3 + TS / Kotlin Compose / SwiftUI</td>
+      <td>Web 教务工作台 + Android / iOS 原生离线应用，共享 OpenAPI 契约与 Design Tokens</td>
+    </tr>
+    <tr>
+      <td><code>nginx</code></td>
+      <td>Nginx 1.27 Alpine</td>
+      <td>统一反向代理（<code>:8080</code>）、CSP/安全响应头、关闭 SSE 缓冲、可选 HTTPS/HSTS</td>
+    </tr>
+    <tr>
+      <td><code>api</code></td>
+      <td>FastAPI + SQLAlchemy 2 + SymPy</td>
+      <td>核心业务 API（125 路径）、Fail-Closed 权限、AES 传输/字段加密、原生 SSE 流式代理</td>
+    </tr>
+    <tr>
+      <td><code>worker</code></td>
+      <td>Celery 5 + Beat（<code>prefetch=1</code>）</td>
+      <td>异步 AI 试卷批改、OCR+LLM+SymPy 交叉核验、定时巡检与过期数据清理</td>
+    </tr>
+    <tr>
+      <td><code>ocr</code></td>
+      <td>RapidOCR (PP-OCRv5 ONNX) + OpenCV</td>
+      <td>22ms 画质秒检、2× 超分、去阴影双通道择优与按题切图；启动预热 + 持久化模型卷</td>
+    </tr>
+    <tr>
+      <td><code>asr</code></td>
+      <td>faster-whisper (int8, PyAV)</td>
+      <td>自托管语音转文字微服务（OpenAI 兼容接口）；启动预热 + 停机释放 + 可选空闲回收</td>
+    </tr>
+    <tr>
+      <td><code>postgres</code></td>
+      <td>PostgreSQL 16（本地可降级 SQLite）</td>
+      <td>核心业务主库与全量审计日志，Alembic 严格管理表结构迁移</td>
+    </tr>
+    <tr>
+      <td><code>redis</code></td>
+      <td>Redis 7 (AOF)</td>
+      <td>Celery Broker、分布式限流、扫码登录、AES 会话密钥与报告卡短链缓存</td>
+    </tr>
+    <tr>
+      <td><code>minio</code></td>
+      <td>MinIO（本地可降级目录存储）</td>
+      <td>私有对象存储，托管试卷原图、题干切图与教学附件，所有下载逐次鉴权</td>
+    </tr>
+  </tbody>
+</table>
+
+### 关键工程约束
+
+- **契约单一真相源**：后端自动导出 OpenAPI 3.1（`packages/api-contracts/openapi.json`，125 条路径），与错误码枚举、同步协议版本和三端 Design Tokens 一起纳入自动化门禁校验。
+- **纵深隔离与加密**：所有业务接口执行 `Workspace + Class` 双层 Fail-Closed 鉴权；敏感接口支持 ECDH + AES-256-GCM 传输加密，监护人联系方式、教师备注、请假事由与 AI 密钥落库加密。
+- **异步与模型韧性**：移动端离线 Outbox 队列配合乐观锁冲突裁决；OCR / ASR 独立进程部署，支持启动预热、推理并发限流、优雅停机资源回收与离线镜像预打包（`PRELOAD_MODELS=1`）。
+
+### Monorepo 目录结构
 
 ```text
 TeacherCopilot-AI/
@@ -343,17 +393,27 @@ TeacherCopilot-AI/
 │   ├── web/               # Vue 3 + TypeScript + Element Plus + ECharts
 │   ├── android/           # Kotlin + Jetpack Compose + WorkManager (API 26-35)
 │   └── ios/               # Swift 6 + SwiftUI + SwiftData (iOS 17+, iPhone/iPad)
-├── server/                # FastAPI + SQLAlchemy 2 + PostgreSQL + Redis + Celery + SymPy
+├── server/                # FastAPI 后端主服务
+│   ├── alembic/           # 数据库迁移脚本（PostgreSQL / SQLite 兼容）
+│   ├── app/
+│   │   ├── ai/            # 多厂商原生 SSE 适配器、Prompt 隔离、SymPy 核验、OCR/ASR 客户端
+│   │   ├── core/          # 配置校验、AES 传输与落库加密、限流、i18n、图像压缩
+│   │   ├── models/        # SQLAlchemy 2 ORM 模型（含 EncryptedText 字段加密）
+│   │   ├── modules/       # 13 个业务域路由（auth/student/attendance/grade/ai/sync 等）
+│   │   ├── storage/       # MinIO / 本地私有对象存储抽象
+│   │   └── workers/       # Celery 异步批改任务与定时维护巡检
+│   └── tests/             # 139 项后端自动化测试（并发、同步、安全、阅卷、i18n）
 ├── services/
-│   ├── ocr/               # RapidOCR (PP-OCRv5 ONNX) + OpenCV 去阴影/超分/切图
-│   └── asr/               # faster-whisper 自托管语音识别 (OpenAI 兼容接口)
+│   ├── ocr/               # RapidOCR (PP-OCRv5 ONNX) + OpenCV 图像增强与切图微服务
+│   └── asr/               # faster-whisper 自托管语音识别微服务
+├── skills/                # 教学业务 AI 技能提示词模板（教案/批改/评语/家校沟通）
 ├── packages/
 │   ├── api-contracts/     # OpenAPI 3.1 契约 (125 个接口路径)
 │   ├── shared-schemas/    # 三端共享错误码与业务枚举
 │   ├── sync-protocol/     # 离线同步协议定义
-│   └── design-assets/     # 三端共享动效资产
-├── deploy/                # Docker Compose (9 服务集群) 与 Nginx 配置
-├── scripts/               # 契约导出、静态走查、i18n 门禁、备份恢复与证书生成
+│   └── design-assets/     # 三端共享动效与品牌资产
+├── deploy/                # Docker Compose (9 服务编排) 与 Nginx 配置
+├── scripts/               # 契约导出、静态走查、i18n 门禁、加密备份恢复与 TLS 证书脚本
 ├── docs/                  # 架构、ERD、同步协议、隐私告知与 Windows 指南
 └── run.py                 # 跨平台一键本地启动脚本
 ```
