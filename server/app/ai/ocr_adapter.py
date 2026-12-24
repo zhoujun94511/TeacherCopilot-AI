@@ -1,10 +1,13 @@
 import asyncio
 import base64
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.http_pool import get_shared_http_client
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -80,10 +83,11 @@ class PaddleOCRAdapter:
             resp.raise_for_status()
             return resp.json()
         except Exception as exc:
+            logger.warning("OCR quality check failed (%s): %s", qc_url, exc)
             return {
                 "status": "error",
                 "pass_level": "good",
-                "recommendation": f"画质秒检暂时不可用（{str(exc)[:80]}），可直接提交批改",
+                "recommendation": "画质秒检暂时不可用，可直接提交批改",
                 "quality": {"warnings": []},
                 "elapsed_ms": 0,
             }

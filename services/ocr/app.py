@@ -1,6 +1,8 @@
 import base64
+import gc
 import io
 import logging
+import os
 import re
 import threading
 import time
@@ -20,7 +22,36 @@ Image.MAX_IMAGE_PIXELS = 40_000_000
 _ocr_engine: RapidOCR | None = None
 _ocr_engine_lock = threading.Lock()
 _ocr_infer_sem = threading.Semaphore(2)
+_ocr_last_used: float = 0.0
+_ocr_stop_event = threading.Event()
+_IDLE_RELEASE_SECONDS = max(0, int(os.environ.get("OCR_IDLE_RELEASE_SECONDS", "0") or "0"))
 _MIN_IMAGE_SIDE = 16
+
+
+def release_ocr_engine() -> bool:
+    """Release RapidOCR / ONNXRuntime session references and reclaim memory."""
+    global _ocr_engine
+    with _ocr_engine_lock:
+        if _ocr_engine is None:
+            return False
+        _ocr_engine = None
+    gc.collect()
+    logger.info("RapidOCR model resources released")
+    return True
+
+
+def _idle_reaper_loop() -> None:
+    interval = max(15.0, min(60.0, _IDLE_RELEASE_SECONDS / 3.0))
+    while not _ocr_stop_event.wait(interval):
+        if _ocr_engine is None:
+            continue
+        if (time.monotonic() - _ocr_last_used) >= _IDLE_RELEASE_SECONDS:
+            if _ocr_infer_sem.acquire(blocking=False):
+                try:
+                    if (time.monotonic() - _ocr_last_used) >= _IDLE_RELEASE_SECONDS:
+                        release_ocr_engine()
+                finally:
+                    _ocr_infer_sem.release()
 
 
 def _prewarm_ocr_engine() -> None:
@@ -32,15 +63,22 @@ def _prewarm_ocr_engine() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    _ocr_stop_event.clear()
     threading.Thread(target=_prewarm_ocr_engine, name="ocr-prewarm", daemon=True).start()
-    yield
+    if _IDLE_RELEASE_SECONDS > 0:
+        threading.Thread(target=_idle_reaper_loop, name="ocr-idle-reaper", daemon=True).start()
+    try:
+        yield
+    finally:
+        _ocr_stop_event.set()
+        release_ocr_engine()
 
 
 app = FastAPI(title="TeacherCopilot OCR Service (PP-OCRv5 ONNX)", version="0.3.0", lifespan=_lifespan)
 
 
 def get_ocr_engine() -> RapidOCR:
-    global _ocr_engine
+    global _ocr_engine, _ocr_last_used
     if _ocr_engine is None:
         with _ocr_engine_lock:
             if _ocr_engine is None:
@@ -54,6 +92,7 @@ def get_ocr_engine() -> RapidOCR:
                         "Rec.model_type": ModelType.MOBILE,
                     }
                 )
+    _ocr_last_used = time.monotonic()
     engine = _ocr_engine
     assert engine is not None
     return engine

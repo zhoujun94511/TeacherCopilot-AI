@@ -140,6 +140,11 @@ services:
       context: ../services/ocr
       dockerfile: Dockerfile
     restart: unless-stopped
+    environment:
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      OCR_IDLE_RELEASE_SECONDS: ${OCR_IDLE_RELEASE_SECONDS:-0}
+    volumes:
+      - ocr_models:/usr/local/lib/python3.11/site-packages/rapidocr/models
     expose:
       - "8866"
     healthcheck:
@@ -160,6 +165,9 @@ services:
     environment:
       ASR_MODEL_SIZE: ${ASR_MODEL_SIZE:-base}
       ASR_COMPUTE_TYPE: ${ASR_COMPUTE_TYPE:-int8}
+      ASR_CPU_THREADS: ${ASR_CPU_THREADS:-4}
+      ASR_IDLE_RELEASE_SECONDS: ${ASR_IDLE_RELEASE_SECONDS:-0}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
       HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
     volumes:
       - asr_models:/root/.cache/huggingface
@@ -178,6 +186,7 @@ volumes:
   pg_data:
   redis_data:
   minio_data:
+  ocr_models:
   asr_models:
 
 networks:

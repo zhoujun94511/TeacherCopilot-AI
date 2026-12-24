@@ -19,6 +19,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py ./
 
+# Optional offline image build: docker build --build-arg PRELOAD_MODELS=1 ...
+ARG PRELOAD_MODELS=0
+RUN if [ "$PRELOAD_MODELS" = "1" ]; then \
+      python -c "from app import get_ocr_engine; get_ocr_engine()"; \
+    fi
+
 EXPOSE 8866
 
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8866"]

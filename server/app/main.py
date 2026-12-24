@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.asr_adapter import release_local_whisper_model
 from app.core.aes_transport import AesTransportMiddleware, close_aes_redis, get_aes_policy_store
 from app.core.config import get_settings, validate_runtime_security
 from app.core.database import get_db
@@ -90,6 +91,7 @@ async def _app_lifespan(_application: FastAPI):
         await close_qr_redis()
         await close_report_card_redis()
         await close_shared_http_client()
+        release_local_whisper_model()
 
 
 def create_app() -> FastAPI:

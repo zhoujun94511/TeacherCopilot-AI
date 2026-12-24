@@ -8,29 +8,87 @@ Exposes an OpenAI-compatible POST /v1/audio/transcriptions endpoint.
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import os
 import tempfile
 import threading
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 logger = logging.getLogger("tc.asr")
-app = FastAPI(title="TeacherCopilot Self-Hosted ASR Service", version="1.0.0")
 
 _MODEL_LOCK = threading.Lock()
 _ASR_INFER_SEM = threading.Semaphore(2)
 _MODEL: Any = None
+_MODEL_LAST_USED: float = 0.0
+_STOP_EVENT = threading.Event()
 _MODEL_SIZE = os.environ.get("ASR_MODEL_SIZE", "base").strip() or "base"
 _COMPUTE_TYPE = os.environ.get("ASR_COMPUTE_TYPE", "int8").strip() or "int8"
+_CPU_THREADS = max(1, int(os.environ.get("ASR_CPU_THREADS", str(min(4, os.cpu_count() or 2))) or "2"))
+_PREWARM_ENABLED = os.environ.get("ASR_PREWARM", "true").strip().lower() not in ("0", "false", "no")
+_IDLE_RELEASE_SECONDS = max(0, int(os.environ.get("ASR_IDLE_RELEASE_SECONDS", "0") or "0"))
 _MAX_AUDIO_BYTES = 15 * 1024 * 1024
 
 
-def _get_model() -> Any:
+def release_asr_model() -> bool:
+    """Release faster-whisper / CTranslate2 model references and reclaim memory."""
     global _MODEL
+    with _MODEL_LOCK:
+        if _MODEL is None:
+            return False
+        _MODEL = None
+    gc.collect()
+    logger.info("faster-whisper model resources released (%s/%s)", _MODEL_SIZE, _COMPUTE_TYPE)
+    return True
+
+
+def _idle_reaper_loop() -> None:
+    interval = max(15.0, min(60.0, _IDLE_RELEASE_SECONDS / 3.0))
+    while not _STOP_EVENT.wait(interval):
+        if _MODEL is None:
+            continue
+        if (time.monotonic() - _MODEL_LAST_USED) >= _IDLE_RELEASE_SECONDS:
+            if _ASR_INFER_SEM.acquire(blocking=False):
+                try:
+                    if (time.monotonic() - _MODEL_LAST_USED) >= _IDLE_RELEASE_SECONDS:
+                        release_asr_model()
+                finally:
+                    _ASR_INFER_SEM.release()
+
+
+def _prewarm_asr_model() -> None:
+    try:
+        _get_model()
+        logger.info("Background faster-whisper pre-warm complete (%s/%s)", _MODEL_SIZE, _COMPUTE_TYPE)
+    except Exception as exc:
+        logger.warning("Background faster-whisper pre-warm deferred: %s", exc)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    _STOP_EVENT.clear()
+    if _PREWARM_ENABLED:
+        threading.Thread(target=_prewarm_asr_model, name="asr-prewarm", daemon=True).start()
+    if _IDLE_RELEASE_SECONDS > 0:
+        threading.Thread(target=_idle_reaper_loop, name="asr-idle-reaper", daemon=True).start()
+    try:
+        yield
+    finally:
+        _STOP_EVENT.set()
+        release_asr_model()
+
+
+app = FastAPI(title="TeacherCopilot Self-Hosted ASR Service", version="1.0.0", lifespan=_lifespan)
+
+
+def _get_model() -> Any:
+    global _MODEL, _MODEL_LAST_USED
     if _MODEL is None:
         with _MODEL_LOCK:
             if _MODEL is None:
@@ -40,7 +98,9 @@ def _get_model() -> Any:
                     _MODEL_SIZE,
                     device="cpu",
                     compute_type=_COMPUTE_TYPE,
+                    cpu_threads=_CPU_THREADS,
                 )
+    _MODEL_LAST_USED = time.monotonic()
     return _MODEL
 
 

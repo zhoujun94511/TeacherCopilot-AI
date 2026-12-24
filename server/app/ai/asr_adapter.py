@@ -9,6 +9,7 @@ Supports:
 
 from __future__ import annotations
 
+import gc
 import os
 import tempfile
 import threading
@@ -32,6 +33,18 @@ class ASRResult:
 
 
 _WHISPER_LOCK = threading.Lock()
+_LOCAL_ASR_SEM = threading.Semaphore(2)
+
+
+def release_local_whisper_model() -> bool:
+    """Release cached in-process faster-whisper model (if loaded) on app shutdown."""
+    with _WHISPER_LOCK:
+        if getattr(ASRAdapter, "_cached_whisper_model", None) is None:
+            return False
+        ASRAdapter._cached_whisper_model = None  # type: ignore[attr-defined]
+        ASRAdapter._cached_whisper_size = None  # type: ignore[attr-defined]
+    gc.collect()
+    return True
 
 
 class ASRAdapter:
@@ -132,24 +145,25 @@ class ASRAdapter:
                 return ASRAdapter._cached_whisper_model  # type: ignore[attr-defined]
 
             def _run_local_transcribe() -> tuple[str, str]:
-                model = _get_or_load_model()
-                suffix = Path(filename).suffix.lower() or ".wav"
-                tmp_path: str | None = None
-                try:
-                    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-                        tmp.write(audio_bytes)
-                        tmp.flush()
-                        tmp_path = tmp.name
-                    segments, info = model.transcribe(tmp_path, language=language or None)
-                    out_text = "".join(seg.text for seg in segments).strip()
-                    out_lang = str(getattr(info, "language", language) or language)
-                    return out_text, out_lang
-                finally:
-                    if tmp_path:
-                        try:
-                            os.unlink(tmp_path)
-                        except OSError:
-                            pass
+                with _LOCAL_ASR_SEM:
+                    model = _get_or_load_model()
+                    suffix = Path(filename).suffix.lower() or ".wav"
+                    tmp_path: str | None = None
+                    try:
+                        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                            tmp.write(audio_bytes)
+                            tmp.flush()
+                            tmp_path = tmp.name
+                        segments, info = model.transcribe(tmp_path, language=language or None)
+                        out_text = "".join(seg.text for seg in segments).strip()
+                        out_lang = str(getattr(info, "language", language) or language)
+                        return out_text, out_lang
+                    finally:
+                        if tmp_path:
+                            try:
+                                os.unlink(tmp_path)
+                            except OSError:
+                                pass
 
             text, detected_lang = await asyncio.to_thread(_run_local_transcribe)
             elapsed = round((time.perf_counter() - t0) * 1000.0, 1)

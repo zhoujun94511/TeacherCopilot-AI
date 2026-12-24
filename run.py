@@ -439,6 +439,9 @@ def run_native_mode(args: argparse.Namespace) -> int:
         else:
             print("[WARN] 未安装 rapidocr，跳过本地 OCR（可执行 pip install -r services/ocr/requirements.txt）")
 
+    # Default HF mirror for local faster-whisper downloads (both standalone ASR service & in-process fallback)
+    base_env.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+
     # Local self-hosted ASR microservice (faster-whisper, enabled by default unless --no-asr)
     asr_port: int | None = None
     if not args.no_asr:
