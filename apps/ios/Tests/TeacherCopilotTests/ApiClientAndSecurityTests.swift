@@ -70,9 +70,35 @@ final class ApiClientAndSecurityTests: XCTestCase {
     }
 
     func testAuthRefreshCoordinatorGuardsEpochOnLeaderFollowerAndKeychainFastPath() async throws {
+        actor AsyncGate {
+            private var opened = false
+            private var waiters: [CheckedContinuation<Void, Never>] = []
+
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { cont in
+                    if opened {
+                        cont.resume()
+                    } else {
+                        waiters.append(cont)
+                    }
+                }
+            }
+
+            func open() {
+                opened = true
+                let list = waiters
+                waiters.removeAll()
+                for cont in list {
+                    cont.resume()
+                }
+            }
+        }
+
         final class AtomicState: @unchecked Sendable {
             private let lock = NSLock()
             var epoch: UInt64 = 1
+            var epochChecks = 0
             var refreshCalls = 0
             var savedSnapshots: [TCRefreshSessionSnapshot] = []
             var stored: TCRefreshSessionSnapshot
@@ -81,13 +107,24 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 self.stored = stored
             }
 
-            func getEpoch() -> UInt64 { lock.withLock { epoch } }
+            func getEpoch() -> UInt64 { lock.withLock { epochChecks += 1; return epoch } }
+            func getEpochChecks() -> Int { lock.withLock { epochChecks } }
             func setEpoch(_ next: UInt64) { lock.withLock { epoch = next } }
             func getStored() -> TCRefreshSessionSnapshot { lock.withLock { stored } }
             func setStored(_ next: TCRefreshSessionSnapshot) { lock.withLock { stored = next } }
             func recordRefreshCall() -> Int { lock.withLock { refreshCalls += 1; return refreshCalls } }
             func save(_ snap: TCRefreshSessionSnapshot) { lock.withLock { savedSnapshots.append(snap); stored = snap } }
             func getSavedCount() -> Int { lock.withLock { savedSnapshots.count } }
+        }
+
+        func waitUntilEpochChecks(_ state: AtomicState, atLeast target: Int) async {
+            for _ in 0..<200 {
+                if state.getEpochChecks() >= target {
+                    await Task.yield()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000)
+            }
         }
 
         let userASession = TCRefreshSessionSnapshot(
@@ -129,6 +166,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
         // 2. Both leader and follower reject stale refresh when logout bumps epoch mid-flight
         let state2 = AtomicState(stored: userASession)
         let coord2 = TCAuthRefreshCoordinator()
+        let started2 = AsyncGate()
+        let release2 = AsyncGate()
         let leaderTask = Task {
             try await coord2.refresh(
                 reqEpoch: 1,
@@ -138,7 +177,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 saveRefreshedSession: { state2.save($0) },
                 performRefresh: { _ in
                     _ = state2.recordRefreshCall()
-                    try await Task.sleep(nanoseconds: 80_000_000)
+                    await started2.open()
+                    await release2.wait()
                     return TCRefreshSessionSnapshot(
                         accessToken: "tok-a-refreshed",
                         refreshToken: "ref-a-2",
@@ -149,7 +189,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 fallbackSession: userASession
             )
         }
-        try await Task.sleep(nanoseconds: 20_000_000)
+        await started2.wait()
+        let checksBeforeFollower2 = state2.getEpochChecks()
         let followerTask = Task {
             try await coord2.refresh(
                 reqEpoch: 1,
@@ -164,10 +205,11 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 fallbackSession: userASession
             )
         }
-        try await Task.sleep(nanoseconds: 15_000_000)
-        // Simulate logout + User B login while leader & follower are awaiting refresh
+        await waitUntilEpochChecks(state2, atLeast: checksBeforeFollower2 + 1)
+        // Simulate logout + User B login while leader & follower are deterministically paused mid-flight
         state2.setEpoch(2)
         state2.setStored(userBSession)
+        await release2.open()
 
         do {
             _ = try await leaderTask.value
@@ -186,6 +228,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
         // 3. Follower also suppresses stale URLError(.userAuthenticationRequired) after epoch bump
         let state3 = AtomicState(stored: userASession)
         let coord3 = TCAuthRefreshCoordinator()
+        let started3 = AsyncGate()
+        let release3 = AsyncGate()
         let failingLeader = Task {
             try await coord3.refresh(
                 reqEpoch: 1,
@@ -194,13 +238,15 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 readCurrentSession: { state3.getStored() },
                 saveRefreshedSession: { state3.save($0) },
                 performRefresh: { _ in
-                    try await Task.sleep(nanoseconds: 80_000_000)
+                    await started3.open()
+                    await release3.wait()
                     throw URLError(.userAuthenticationRequired)
                 },
                 fallbackSession: userASession
             )
         }
-        try await Task.sleep(nanoseconds: 20_000_000)
+        await started3.wait()
+        let checksBeforeFollower3 = state3.getEpochChecks()
         let failingFollower = Task {
             try await coord3.refresh(
                 reqEpoch: 1,
@@ -212,8 +258,9 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 fallbackSession: userASession
             )
         }
-        try await Task.sleep(nanoseconds: 15_000_000)
+        await waitUntilEpochChecks(state3, atLeast: checksBeforeFollower3 + 1)
         state3.setEpoch(2)
+        await release3.open()
 
         do {
             _ = try await failingLeader.value
@@ -228,6 +275,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
         // 4. Same-epoch leader + follower coalesce single-flight and persist refreshed session
         let state4 = AtomicState(stored: userASession)
         let coord4 = TCAuthRefreshCoordinator()
+        let started4 = AsyncGate()
+        let release4 = AsyncGate()
         let okLeader = Task {
             try await coord4.refresh(
                 reqEpoch: 1,
@@ -237,7 +286,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 saveRefreshedSession: { state4.save($0) },
                 performRefresh: { _ in
                     _ = state4.recordRefreshCall()
-                    try await Task.sleep(nanoseconds: 40_000_000)
+                    await started4.open()
+                    await release4.wait()
                     return TCRefreshSessionSnapshot(
                         accessToken: "tok-a-fresh",
                         refreshToken: "ref-a-fresh",
@@ -248,7 +298,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 fallbackSession: userASession
             )
         }
-        try await Task.sleep(nanoseconds: 10_000_000)
+        await started4.wait()
+        let checksBeforeFollower4 = state4.getEpochChecks()
         let okFollower = Task {
             try await coord4.refresh(
                 reqEpoch: 1,
@@ -263,6 +314,8 @@ final class ApiClientAndSecurityTests: XCTestCase {
                 fallbackSession: userASession
             )
         }
+        await waitUntilEpochChecks(state4, atLeast: checksBeforeFollower4 + 1)
+        await release4.open()
         let resLeader = try await okLeader.value
         let resFollower = try await okFollower.value
         XCTAssertEqual(resLeader.accessToken, "tok-a-fresh")

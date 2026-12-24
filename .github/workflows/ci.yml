@@ -3,8 +3,14 @@ name: TeacherCopilot-AI CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "pic/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "pic/**"
 
 jobs:
   backend:
