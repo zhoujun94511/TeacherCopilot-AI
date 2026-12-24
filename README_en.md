@@ -430,7 +430,7 @@ xcodegen generate && swift test
 | Data & Sync | [Database ERD](docs/database/erd.md) · [Data Dictionary](docs/database/data-dictionary.md) · [Offline Sync Protocol](docs/sync/sync-protocol.md) |
 | Deployment | [Deployment Guide](docs/deployment/deployment-guide.md) · [Windows Setup & Ops Guide](docs/deployment/windows-guide.md) |
 | API & Security | [API Contract](docs/api/api-contract.md) · [AI Agent Architecture](docs/ai/agent-architecture.md) · [Security & Privacy Design](docs/security/security-design.md) · [Privacy Notice](docs/security/privacy-notice.md) |
-| UI / UX | [DESIGN.md](docs/ui/DESIGN.md) · [UI/UX/UE Audit Report](docs/ui/ui-ux-ue-audit-report.md) |
+| UI / UX | [DESIGN.md](docs/ui/DESIGN.md) · [UI/UX/UE Audit Report](docs/ui/ui-ux-ue-audit-report.md) · [Skills Registry](docs/ui/skills-registry.md) |
 
 ---
 

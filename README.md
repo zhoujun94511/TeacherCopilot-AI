@@ -432,7 +432,7 @@ xcodegen generate && swift test
 | 数据库与同步 | [数据库 ERD](docs/database/erd.md) · [数据字典](docs/database/data-dictionary.md) · [离线同步协议](docs/sync/sync-protocol.md) |
 | 部署与运维 | [部署指南](docs/deployment/deployment-guide.md) · [Windows 迁移与运维指南](docs/deployment/windows-guide.md) |
 | API 与安全 | [API 契约](docs/api/api-contract.md) · [AI Agent 架构](docs/ai/agent-architecture.md) · [安全与隐私设计](docs/security/security-design.md) · [隐私告知](docs/security/privacy-notice.md) |
-| UI / UX 规范 | [DESIGN.md](docs/ui/DESIGN.md) · [三端 UI/UX/UE 审计报告](docs/ui/ui-ux-ue-audit-report.md) |
+| UI / UX 规范 | [DESIGN.md](docs/ui/DESIGN.md) · [三端 UI/UX/UE 审计报告](docs/ui/ui-ux-ue-audit-report.md) · [Skills 注册表](docs/ui/skills-registry.md) |
 
 ---
 
